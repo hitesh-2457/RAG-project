@@ -1,0 +1,1086 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAG Application</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1><i class="fas fa-robot"></i> Schematic Search Engine</h1>
+            <div class="connection-status">
+                <span class="status-indicator" id="status-indicator"></span>
+                <span class="status-text" id="status-text">Connecting...</span>
+            </div>
+        </div>
+
+        <!-- 2-Column Layout -->
+        <div class="main-content">
+            <!-- Main Column -->
+            <div class="main-column">
+                <!-- Dataset Section -->
+                <div class="card">
+                    <h3><i class="fas fa-database"></i> Dataset Input</h3>
+                    <div class="form-group">
+                        <label>Dataset Source</label>
+                        <select id="dataset-source" class="form-select">
+                            <option value="">-- Select a dataset --</option>
+                            <option value="llamaindex/ParseBench">llamaindex/ParseBench</option>
+                            <option value="wikimedia/best-sentences">wikimedia/best-sentences</option>
+                            <option value="imdb">imdb</option>
+                            <option value="glue/sst2">glue/sst2</option>
+                            <option value="squad">SQuAD</option>
+                            <option value="custom">Other (Enter below)</option>
+                        </select>
+                        <input type="text" id="dataset-source-custom" placeholder="Enter HuggingFace dataset name (e.g., my-org/my-dataset)" style="display:none; margin-top: 8px;">
+                    </div>
+                    <div class="form-group">
+                        <label>Format</label>
+                        <select id="dataset-format" class="form-select">
+                            <option value="huggingface">HuggingFace</option>
+                            <option value="json">JSON</option>
+                            <option value="csv">CSV</option>
+                            <option value="parquet">Parquet</option>
+                        </select>
+                    </div>
+                    <button class="btn btn-primary" onclick="loadDataset()"><i class="fas fa-upload"></i> Load Dataset</button>
+                    <div id="dataset-result" class="result-area"></div>
+                </div>
+
+                <div class="card">
+                    <h3><i class="fas fa-file-alt"></i> Sample Data</h3>
+                    <button class="btn btn-secondary" onclick="fetchSamples()"><i class="fas fa-list"></i> Fetch Samples</button>
+                    <div class="form-group">
+                        <label>Available Samples</label>
+                        <select id="sample-select" class="form-select" onchange="displaySample()">
+                            <option value="">-- Select a sample --</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Document ID</label>
+                        <input type="text" id="sample-doc-id" class="readonly-textarea" readonly placeholder="Select a sample to view ID...">
+                    </div>
+                    <div class="form-group">
+                        <label>Sample Data (JSON)</label>
+                        <textarea id="sample-data-json" class="form-input-large readonly-textarea" readonly placeholder="Select a sample to view data..."></textarea>
+                    </div>
+                    <div id="sample-result" class="result-area"></div>
+                </div>
+
+                <div class="card">
+                    <h3><i class="fas fa-brain"></i> Ingest documents</h3>
+                    <div class="form-group">
+                        <label>Chunking Method</label>
+                        <select id="train-chunk-method" class="form-select">
+                            <option value="recursive">Recursive (default)</option>
+                            <option value="semantic">Semantic (sentence-transformers)</option>
+                        </select>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Chunk Size</label>
+                            <input type="number" id="train-chunk-size" value="600" min="10">
+                        </div>
+                        <div class="form-group">
+                            <label>Overlap</label>
+                            <input type="number" id="train-overlap" value="100" min="0">
+                        </div>
+                    </div>
+                    <div class="button-group">
+                        <button class="btn btn-success" onclick="trainRAG()"><i class="fas fa-play"></i> Ingest</button>
+                        <button class="btn btn-warning" id="stop-train-btn" onclick="stopTraining()" disabled><i class="fas fa-stop"></i> Stop Training</button>
+                    </div>
+                    <div id="train-result" class="result-area"></div>
+                </div>
+
+                <div class="card">
+                    <h3><i class="fas fa-chart-line"></i> Evaluate RAG Performance</h3>
+                    <div class="form-group">
+                        <label>Dataset to Evaluate On</label>
+                        <select id="eval-dataset" class="form-select">
+                            <option value="">-- Select a dataset --</option>
+                            <option value="llamaindex/ParseBench">llamaindex/ParseBench</option>
+                            <option value="wikimedia/best-sentences">wikimedia/best-sentences</option>
+                            <option value="imdb">imdb</option>
+                            <option value="glue/sst2">glue/sst2</option>
+                            <option value="squad">SQuAD</option>
+                            <option value="custom">Other (Enter below)</option>
+                        </select>
+                        <input type="text" id="eval-dataset-custom" placeholder="Enter HuggingFace dataset name" style="display:none; margin-top: 8px;">
+                    </div>
+                    <div class="form-group">
+                        <label>Number of Samples</label>
+                        <input type="number" id="eval-samples" value="10" min="1">
+                    </div>
+                    <div class="button-group">
+                        <button class="btn btn-primary" onclick="evaluateRAG()"><i class="fas fa-clipboard-check"></i> Evaluate</button>
+                        <button class="btn btn-warning" id="stop-eval-btn" onclick="stopEvaluation()" disabled><i class="fas fa-stop"></i> Stop Evaluation</button>
+                    </div>
+                    <div id="eval-result" class="result-area"></div>
+                </div>
+
+                <div class="card">
+                    <h3><i class="fas fa-search"></i> Query RAG</h3>
+                    <div class="form-group">
+                        <label>Query</label>
+                        <textarea id="query-text" class="form-input-large" placeholder="Enter your query here..."></textarea>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Retrieval K</label>
+                            <input type="number" id="query-k" value="10" min="1">
+                        </div>
+                        <div class="form-group">
+                            <label>Top K</label>
+                            <input type="number" id="query-topk" value="5" min="1">
+                        </div>
+                    </div>
+                    <div class="button-group">
+                        <button class="btn btn-primary" onclick="runQuery()"><i class="fas fa-search"></i> Run Query</button>
+                        <button class="btn btn-secondary" onclick="startStream()"><i class="fas fa-stream"></i> Stream</button>
+                    </div>
+                    <div id="query-result" class="result-area"></div>
+                </div>
+
+                <div class="card">
+                    <h3><i class="fas fa-rss"></i> Stream Results</h3>
+                    <div id="stream-log" class="stream-log"></div>
+                    <div class="button-group" style="margin-top:16px;">
+                        <button class="btn btn-secondary" onclick="stopStream()"><i class="fas fa-stop"></i> Stop Stream</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column -->
+            <div class="right-column">
+                <div class="card">
+                    <h3><i class="fas fa-database"></i> Database Settings</h3>
+                    <div class="status-item">
+                        <span class="status-label">Vector Database</span>
+                        <span class="status-value" id="db-provider">chroma</span>
+                    </div>
+                    <div class="status-item">
+                        <span class="status-label">Collection</span>
+                        <span class="status-value" id="db-collection">documents</span>
+                    </div>
+                    <div class="status-item">
+                        <span class="status-label">Embedded Datasets</span>
+                        <span class="status-value" id="db-datasets">None</span>
+                    </div>
+                    <button class="btn btn-danger" onclick="resetDatabase()"><i class="fas fa-trash"></i> Reset Database</button>
+                    <div id="db-result" class="result-area"></div>
+                </div>
+
+                <div class="card">
+                    <h3><i class="fas fa-server"></i> System Status</h3>
+                    <div id="system-status" class="result-area"></div>
+                    <button class="btn btn-secondary" onclick="checkStatus()">Check Status</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+    <script>
+        const socket = io();
+        let currentDataset = null;
+        let currentSamples = [];
+        let databaseHasData = false;
+        let currentTrainProgressId = null;
+        let currentEvalProgressId = null;
+
+        function showNotification(message, type = 'info') {
+            const notification = document.createElement('div');
+            notification.className = 'notification ' + type;
+            notification.textContent = message;
+            document.body.appendChild(notification);
+            setTimeout(() => notification.remove(), 5000);
+        }
+
+        async function callAPI(endpoint, data, method = 'POST', timeout = 30000) {
+            try {
+                const options = {
+                    method: method,
+                    headers: {'Content-Type': 'application/json'}
+                };
+                if (method === 'POST' && data) {
+                    options.body = JSON.stringify(data);
+                }
+                // Add timeout signal
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), timeout);
+
+                const response = await fetch(`/api/${endpoint}`, {
+                    ...options,
+                    signal: controller.signal
+                });
+                clearTimeout(timeoutId);
+                return await response.json();
+            } catch (error) {
+                if (error.name === 'AbortError') {
+                    return {error: 'Request timeout'};
+                }
+                return {error: error.message};
+            }
+        }
+
+        async function loadDataset() {
+            const sourceSelect = document.getElementById('dataset-source');
+            const sourceCustom = document.getElementById('dataset-source-custom');
+            let source = sourceSelect.value.trim();
+
+            // If 'Other' is selected, use the custom input
+            if (source === 'custom') {
+                source = sourceCustom.value.trim();
+                if (!source) {
+                    showNotification('Please enter a custom dataset source', 'error');
+                    return;
+                }
+            }
+
+            if (!source) {
+                showNotification('Please select or enter a dataset source', 'error');
+                return;
+            }
+
+            const format = document.getElementById('dataset-format').value;
+
+            const result = await callAPI('dataset/load', {
+                dataset_source: source,
+                dataset_config: {format: format}
+            });
+
+            const resultDiv = document.getElementById('dataset-result');
+            if (result.error) {
+                resultDiv.innerHTML = '<p class="error">Error: ' + result.error + '</p>';
+            } else {
+                currentDataset = source;
+                resultDiv.innerHTML = '<p class="success">Dataset loaded: ' + source + '</p>';
+                showNotification('Dataset loaded successfully', 'success');
+            }
+        }
+
+        async function fetchSamples() {
+            if (!currentDataset) {
+                showNotification('Please load a dataset first', 'error');
+                return;
+            }
+
+            const result = await callAPI('dataset/splits', {}, 'GET');
+            const resultDiv = document.getElementById('sample-result');
+
+            if (result.error) {
+                resultDiv.innerHTML = '<p class="error">Error: ' + result.error + '</p>';
+                return;
+            }
+
+            const info = result.info || {};
+            const select = document.getElementById('sample-select');
+            select.innerHTML = '<option value="">-- Select a sample --</option>';
+
+            // Generate sample options based on dataset
+            if (info.total_samples > 0) {
+                const numSamples = Math.min(info.total_samples, 10);
+                for (let i = 0; i < numSamples; i++) {
+                    const option = document.createElement('option');
+                    option.value = i;
+                    option.textContent = 'Sample ' + (i + 1) + ' (of ' + info.total_samples + ')';
+                    select.appendChild(option);
+                }
+                showNotification('Samples loaded', 'success');
+                // Fetch actual sample data
+                await loadSampleData(0);
+            } else {
+                resultDiv.innerHTML = '<p class="info">No samples available yet. Train the RAG model first.</p>';
+            }
+        }
+
+        async function loadSampleData(index) {
+            if (!currentDataset) return;
+
+            try {
+                const result = await callAPI('dataset/samples', {num_samples: 1, offset: index}, 'POST');
+                if (!result.error && result.samples && result.samples.length > 0) {
+                    const sample = result.samples[0];
+                    // Display the sample as formatted JSON
+                    document.getElementById('sample-data-json').value = JSON.stringify(sample, null, 2);
+                    // Display document ID if available
+                    const docId = sample.id || sample.document_id || sample.id || 'N/A';
+                    document.getElementById('sample-doc-id').value = docId;
+                }
+            } catch (error) {
+                document.getElementById('sample-data-json').value = '{"error": "Failed to load sample data: ' + error.message + '"}';
+                document.getElementById('sample-doc-id').value = 'N/A';
+            }
+        }
+
+        function displaySample() {
+            const select = document.getElementById('sample-select');
+            const index = select.value;
+
+            if (index === '') {
+                document.getElementById('sample-data-json').value = '';
+                document.getElementById('sample-doc-id').value = '';
+                return;
+            }
+
+            // Load actual sample data from API
+            loadSampleData(parseInt(index));
+        }
+
+        async function trainRAG() {
+            const chunkMethod = document.getElementById('train-chunk-method').value;
+            const chunkSize = parseInt(document.getElementById('train-chunk-size').value) || 600;
+            const overlap = parseInt(document.getElementById('train-overlap').value) || 100;
+
+            if (!currentDataset) {
+                showNotification('Please load a dataset first', 'error');
+                return;
+            }
+
+            // Find the train button in the Ingest documents card
+            const cards = document.querySelectorAll('.card');
+            let trainBtn = null;
+            cards.forEach(card => {
+                if (card.querySelector('h3') && card.querySelector('h3').textContent.includes('Ingest')) {
+                    trainBtn = card.querySelector('.btn-success');
+                }
+            });
+            const resultDiv = document.getElementById('train-result');
+
+            if (!trainBtn) {
+                showNotification('Ingest button not found', 'error');
+                return;
+            }
+
+            // Generate unique progress ID
+            const progressId = 'train_' + Date.now();
+
+            // Create progress bar
+            const progressBar = document.createElement('div');
+            progressBar.className = 'progress-container';
+            progressBar.id = 'progress_' + progressId;
+            progressBar.innerHTML = `
+                <div class="progress-bar">
+                    <div class="progress-fill" style="width: 0%"></div>
+                </div>
+                <div class="progress-text" style="text-align: center; margin-top: 8px;">Starting training...</div>
+            `;
+            resultDiv.innerHTML = '';
+            resultDiv.appendChild(progressBar);
+
+            // Store progress container reference
+            progressContainers[progressId] = progressBar;
+
+            // Show loading state
+            trainBtn.disabled = true;
+            trainBtn.textContent = 'Training...';
+            document.getElementById('stop-train-btn').disabled = false;
+            currentTrainProgressId = progressId;
+
+            // Start progress polling
+            let progressInterval = null;
+            let hasError = false;
+            let completed = false;
+            let consecutiveErrors = 0;
+            const MAX_CONSECUTIVE_ERRORS = 5;  // Stop after 5 consecutive errors
+
+            const updateProgress = async () => {
+                if (completed) return;
+
+                try {
+                    const result = await callAPI('progress/' + progressId, {}, 'GET');
+                    consecutiveErrors = 0;  // Reset error counter on successful request
+
+                    if (!result.error && result.stage) {
+                        const progressFill = progressBar.querySelector('.progress-fill');
+                        const progressText = progressBar.querySelector('.progress-text');
+
+                        progressFill.style.width = result.progress + '%';
+                        progressText.textContent = result.message;
+
+                        // Update progress bar color based on stage
+                        if (result.stage === 'embedding' || result.stage === 'storing') {
+                            progressFill.style.background = 'linear-gradient(90deg, #667eea, #764ba2)';
+                        } else if (result.stage === 'complete') {
+                            progressFill.style.background = 'linear-gradient(90deg, #4facfe, #00f2fe)';
+                        } else if (result.stage === 'error') {
+                            progressFill.style.background = '#f5576c';
+                        }
+
+                        // Stop polling when operation is complete, cancelled, or in final state
+                        if (result.stage === 'complete' || result.stage === 'error' || result.stage === 'cancelled') {
+                            completed = true;
+                            completedOperations.add(progressId);
+                            clearInterval(progressInterval);
+                            // Clean up progress container reference
+                            delete progressContainers[progressId];
+                            if (result.stage === 'complete') {
+                                showNotification('Training complete: ' + (result.chunks_total || result.count || 0) + ' chunks', 'success');
+                                databaseHasData = true;
+                                updateEvaluateButtonState();
+                            } else if (result.stage === 'cancelled') {
+                                showNotification('Training cancelled by user', 'info');
+                            } else {
+                                hasError = true;
+                                progressBar.querySelector('.progress-fill').style.backgroundColor = '#f5576c';
+                                showNotification('Training failed: ' + result.message, 'error');
+                            }
+                        }
+                    }
+                } catch (e) {
+                    console.error('Progress update error:', e);
+                    consecutiveErrors++;
+                    if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+                        completed = true;
+                        clearInterval(progressInterval);
+                        progressBar.querySelector('.progress-text').textContent = 'Error: Server unreachable';
+                        progressBar.querySelector('.progress-fill').style.backgroundColor = '#ff4444';
+                        showNotification('Training failed: Server unreachable', 'error');
+                    }
+                }
+            };
+
+            // Initial progress update
+            updateProgress();
+
+            try {
+                const result = await callAPI('ingest', {
+                    sources: [currentDataset],
+                    metadata: {chunk_method: chunkMethod, chunk_size: chunkSize, overlap: overlap},
+                    progress_id: progressId
+                });
+
+                // Poll for progress updates every 2 seconds
+                progressInterval = setInterval(updateProgress, 2000);
+
+                // Wait for completion with timeout to prevent infinite loop
+                await new Promise((resolve, reject) => {
+                    let checkConsecutiveErrors = 0;
+                    const checkComplete = async () => {
+                        if (completed) return;
+
+                        try {
+                            const progress = await callAPI('progress/' + progressId, {}, 'GET');
+                            checkConsecutiveErrors = 0;  // Reset on successful request
+
+                            if (progress.stage === 'complete') {
+                                completed = true;
+                                clearInterval(progressInterval);
+                                clearInterval(checkInterval);
+                                resolve();
+                            } else if (progress.stage === 'error' || progress.stage === 'cancelled') {
+                                completed = true;
+                                clearInterval(progressInterval);
+                                clearInterval(checkInterval);
+                                reject(new Error(progress.message || 'Operation cancelled'));
+                            }
+                            // Continue polling until complete or error
+                        } catch (e) {
+                            console.error('Check complete error:', e);
+                            checkConsecutiveErrors++;
+                            // Stop polling if server returns 404 (progress ID not found) or too many errors
+                            if (checkConsecutiveErrors >= 5) {
+                                completed = true;
+                                clearInterval(progressInterval);
+                                clearInterval(checkInterval);
+                                reject(new Error('Server unreachable or operation not found'));
+                            }
+                        }
+                    };
+
+                    // Start checking every 2 seconds
+                    checkComplete();
+                    const checkInterval = setInterval(checkComplete, 2000);
+
+                    // Add timeout to prevent infinite loop (30 minutes)
+                    const timeout = setTimeout(() => {
+                        completed = true;
+                        clearInterval(progressInterval);
+                        clearInterval(checkInterval);
+                        reject(new Error('Training timeout - took more than 30 minutes'));
+                    }, 1800000);
+                });
+
+                if (!hasError && result && !completed) {
+                    progressBar.querySelector('.progress-fill').style.width = '100%';
+                    progressBar.querySelector('.progress-text').textContent = `Training complete! Ingested ${result.count} documents.`;
+                }
+            } catch (error) {
+                completed = true;
+                clearInterval(progressInterval);
+                progressBar.querySelector('.progress-text').textContent = 'Error: ' + error.message;
+                progressBar.querySelector('.progress-fill').style.backgroundColor = '#ff4444';
+                showNotification('Training failed: ' + error.message, 'error');
+            } finally {
+                completed = true;
+                clearInterval(progressInterval);
+                trainBtn.disabled = false;
+                trainBtn.textContent = 'Ingest';
+                document.getElementById('stop-train-btn').disabled = true;
+            }
+        }
+
+        async function stopTraining() {
+            if (!currentTrainProgressId) {
+                showNotification('No training in progress', 'error');
+                return;
+            }
+
+            try {
+                const result = await callAPI('stop/' + currentTrainProgressId, {}, 'POST');
+                if (result.error) {
+                    showNotification('Failed to stop training: ' + result.error, 'error');
+                } else {
+                    showNotification('Training stopped', 'success');
+                    // Reset the button text
+                    const cards = document.querySelectorAll('.card');
+                    cards.forEach(card => {
+                        if (card.querySelector('h3') && card.querySelector('h3').textContent.includes('Ingest')) {
+                            const btn = card.querySelector('.btn-success');
+                            if (btn) btn.textContent = 'Ingest';
+                        }
+                    });
+                }
+            } catch (error) {
+                showNotification('Failed to stop training: ' + error.message, 'error');
+            }
+        }
+
+        async function checkDatabaseStatus() {
+            try {
+                const result = await callAPI('health', {}, 'GET');
+                // Check pipeline status - API returns pipeline.ready
+                const pipelineReady = result.pipeline?.ready || result.pipeline_ready;
+                // Check if vector DB has data based on collection existence and embedded datasets
+                const embeddedDatasets = result.pipeline?.database?.embedded_datasets || [];
+                databaseHasData = pipelineReady && embeddedDatasets.length > 0;
+            } catch (e) {
+                databaseHasData = false;
+            }
+            updateEvaluateButtonState();
+        }
+
+        function updateEvaluateButtonState() {
+            const evalBtn = document.querySelector('#eval-result ~ .btn-primary') || document.querySelector('.card:nth-child(4) .btn-primary');
+            // Find the evaluate button by its card position
+            const cards = document.querySelectorAll('.card');
+            let evalCard = null;
+            cards.forEach(card => {
+                if (card.querySelector('h3') && card.querySelector('h3').textContent.includes('Evaluate')) {
+                    evalCard = card;
+                }
+            });
+
+            if (evalCard) {
+                const btn = evalCard.querySelector('.btn-primary');
+                if (btn && btn.id !== 'eval-btn-locked') {
+                    btn.disabled = !databaseHasData;
+                    if (!databaseHasData) {
+                        btn.textContent = 'Ingest First';
+                        btn.title = 'Please ingest documents first';
+                    } else {
+                        btn.textContent = 'Evaluate';
+                        btn.title = '';
+                    }
+                }
+            }
+        }
+
+        async function evaluateRAG() {
+            const evalSelect = document.getElementById('eval-dataset');
+            const evalCustom = document.getElementById('eval-dataset-custom');
+            let dataset = evalSelect.value.trim();
+
+            // If 'Other' is selected, use the custom input
+            if (dataset === 'custom') {
+                dataset = evalCustom.value.trim();
+                if (!dataset) {
+                    showNotification('Please enter a custom dataset source', 'error');
+                    return;
+                }
+            }
+
+            if (!dataset) {
+                showNotification('Please select or enter a dataset', 'error');
+                return;
+            }
+
+            const samples = parseInt(document.getElementById('eval-samples').value) || 10;
+
+            // Find the evaluate button in the Evaluate card
+            const cards = document.querySelectorAll('.card');
+            let evalBtn = null;
+            cards.forEach(card => {
+                if (card.querySelector('h3') && card.querySelector('h3').textContent.includes('Evaluate')) {
+                    evalBtn = card.querySelector('.btn-primary');
+                }
+            });
+            const resultDiv = document.getElementById('eval-result');
+
+            if (!evalBtn) {
+                showNotification('Evaluate button not found', 'error');
+                return;
+            }
+
+            // Generate unique progress ID
+            const progressId = 'eval_' + Date.now();
+
+            // Create progress bar
+            const progressBar = document.createElement('div');
+            progressBar.className = 'progress-container';
+            progressBar.id = 'progress_' + progressId;
+            progressBar.innerHTML = `
+                <div class="progress-bar">
+                    <div class="progress-fill" style="width: 0%"></div>
+                </div>
+                <div class="progress-text" style="text-align: center; margin-top: 8px;">Starting evaluation...</div>
+            `;
+            resultDiv.innerHTML = '';
+            resultDiv.appendChild(progressBar);
+
+            // Store progress container reference
+            progressContainers[progressId] = progressBar;
+
+            // Show loading state
+            evalBtn.disabled = true;
+            evalBtn.textContent = 'Evaluating...';
+            document.getElementById('stop-eval-btn').disabled = false;
+            currentEvalProgressId = progressId;
+
+            // Start progress polling
+            let progressInterval = null;
+            let hasError = false;
+            let completed = false;
+            let consecutiveErrors = 0;
+            const MAX_CONSECUTIVE_ERRORS = 5;
+
+            const updateProgress = async () => {
+                if (completed) return;
+
+                try {
+                    const result = await callAPI('progress/' + progressId, {}, 'GET');
+                    consecutiveErrors = 0;
+
+                    if (!result.error && result.stage) {
+                        const progressFill = progressBar.querySelector('.progress-fill');
+                        const progressText = progressBar.querySelector('.progress-text');
+
+                        progressFill.style.width = result.progress + '%';
+                        progressText.textContent = result.message;
+
+                        // Update progress bar color based on stage
+                        if (result.stage === 'evaluating') {
+                            progressFill.style.background = 'linear-gradient(90deg, #667eea, #764ba2)';
+                        } else if (result.stage === 'complete') {
+                            progressFill.style.background = 'linear-gradient(90deg, #4facfe, #00f2fe)';
+                        } else if (result.stage === 'error' || result.stage === 'cancelled') {
+                            progressFill.style.background = '#f5576c';
+                        }
+
+                        // Stop polling when operation is complete, cancelled, or in final state
+                        if (result.stage === 'complete' || result.stage === 'error' || result.stage === 'cancelled') {
+                            completed = true;
+                            completedOperations.add(progressId);
+                            clearInterval(progressInterval);
+                            // Clean up progress container reference
+                            delete progressContainers[progressId];
+                            if (result.stage === 'error') {
+                                hasError = true;
+                                progressBar.querySelector('.progress-fill').style.backgroundColor = '#f5576c';
+                                showNotification('Evaluation failed: ' + result.message, 'error');
+                            } else if (result.stage === 'cancelled') {
+                                showNotification('Evaluation cancelled by user', 'info');
+                            }
+                        }
+                    }
+                } catch (e) {
+                    console.error('Progress update error:', e);
+                    consecutiveErrors++;
+                    if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+                        completed = true;
+                        clearInterval(progressInterval);
+                        progressBar.querySelector('.progress-text').textContent = 'Error: Server unreachable';
+                        progressBar.querySelector('.progress-fill').style.backgroundColor = '#ff4444';
+                        showNotification('Evaluation failed: Server unreachable', 'error');
+                    }
+                }
+            };
+
+            // Initial progress update
+            updateProgress();
+
+            try {
+                const result = await callAPI('evaluate', {
+                    dataset_name: dataset,
+                    num_samples: samples,
+                    progress_id: progressId
+                });
+
+                // Poll for progress updates every 2 seconds
+                progressInterval = setInterval(updateProgress, 2000);
+
+                // Wait for completion with timeout to prevent infinite loop
+                await new Promise((resolve, reject) => {
+                    let checkConsecutiveErrors = 0;
+                    const checkComplete = async () => {
+                        if (completed) return;
+
+                        try {
+                            const progress = await callAPI('progress/' + progressId, {}, 'GET');
+                            checkConsecutiveErrors = 0;
+
+                            if (progress.stage === 'complete') {
+                                completed = true;
+                                clearInterval(progressInterval);
+                                clearInterval(checkInterval);
+                                resolve();
+                            } else if (progress.stage === 'error' || progress.stage === 'cancelled') {
+                                completed = true;
+                                clearInterval(progressInterval);
+                                clearInterval(checkInterval);
+                                reject(new Error(progress.message || 'Operation cancelled'));
+                            }
+                            // Continue polling until complete or error
+                        } catch (e) {
+                            console.error('Check complete error:', e);
+                            checkConsecutiveErrors++;
+                            // Stop polling if server returns 404 (progress ID not found) or too many errors
+                            if (checkConsecutiveErrors >= 5) {
+                                completed = true;
+                                clearInterval(progressInterval);
+                                clearInterval(checkInterval);
+                                reject(new Error('Server unreachable or operation not found'));
+                            }
+                        }
+                    };
+
+                    // Start checking every 2 seconds
+                    checkComplete();
+                    const checkInterval = setInterval(checkComplete, 2000);
+
+                    // Add timeout to prevent infinite loop (30 minutes)
+                    const timeout = setTimeout(() => {
+                        completed = true;
+                        clearInterval(progressInterval);
+                        clearInterval(checkInterval);
+                        reject(new Error('Evaluation timeout - took more than 30 minutes'));
+                    }, 1800000);
+                });
+
+                if (!hasError && result) {
+                    // Fetch the full evaluation results from the progress endpoint
+                    const progressResult = await callAPI('progress/' + progressId, {}, 'GET');
+                    const metrics = progressResult.metrics || {};
+                    const aggregate = metrics.aggregate_metrics || {};
+
+                    progressBar.querySelector('.progress-fill').style.width = '100%';
+                    progressBar.querySelector('.progress-text').textContent = 'Evaluation complete!';
+
+                    resultDiv.innerHTML = `
+                        <div class="eval-grid">
+                            <div class="eval-item">
+                                <span class="eval-label">Samples</span>
+                                <span class="eval-value">${aggregate.total_samples || samples}</span>
+                            </div>
+                            <div class="eval-item">
+                                <span class="eval-label">Faithfulness</span>
+                                <span class="eval-value">${(aggregate.avg_faithfulness || 0).toFixed(2)}</span>
+                            </div>
+                            <div class="eval-item">
+                                <span class="eval-label">Answer Relevance</span>
+                                <span class="eval-value">${(aggregate.avg_answer_relevance || 0).toFixed(2)}</span>
+                            </div>
+                            <div class="eval-item">
+                                <span class="eval-label">Context Precision</span>
+                                <span class="eval-value">${(aggregate.avg_context_precision || 0).toFixed(2)}</span>
+                            </div>
+                            <div class="eval-item">
+                                <span class="eval-label">Context Recall</span>
+                                <span class="eval-value">${(aggregate.avg_context_recall || 0).toFixed(2)}</span>
+                            </div>
+                            <div class="eval-item">
+                                <span class="eval-label">Avg Query Time</span>
+                                <span class="eval-value">${(aggregate.avg_query_time || 0).toFixed(3)}s</span>
+                            </div>
+                        </div>
+                    `;
+                    showNotification('Evaluation complete', 'success');
+                }
+            } catch (error) {
+                clearInterval(progressInterval);
+                progressBar.querySelector('.progress-text').textContent = 'Error: ' + error.message;
+                progressBar.querySelector('.progress-fill').style.backgroundColor = '#ff4444';
+                showNotification('Evaluation failed: ' + error.message, 'error');
+            } finally {
+                clearInterval(progressInterval);
+                evalBtn.disabled = false;
+                evalBtn.textContent = 'Evaluate';
+                document.getElementById('stop-eval-btn').disabled = true;
+            }
+        }
+
+        async function stopEvaluation() {
+            if (!currentEvalProgressId) {
+                showNotification('No evaluation in progress', 'error');
+                return;
+            }
+
+            try {
+                const result = await callAPI('stop/' + currentEvalProgressId, {}, 'POST');
+                if (result.error) {
+                    showNotification('Failed to stop evaluation: ' + result.error, 'error');
+                } else {
+                    showNotification('Evaluation stopped', 'success');
+                    // Reset the button text
+                    const cards = document.querySelectorAll('.card');
+                    cards.forEach(card => {
+                        if (card.querySelector('h3') && card.querySelector('h3').textContent.includes('Evaluate')) {
+                            const btn = card.querySelector('.btn-primary');
+                            if (btn) btn.textContent = 'Evaluate';
+                        }
+                    });
+                }
+            } catch (error) {
+                showNotification('Failed to stop evaluation: ' + error.message, 'error');
+            }
+        }
+
+        async function runQuery() {
+            const query = document.getElementById('query-text').value.trim();
+            const k = parseInt(document.getElementById('query-k').value) || 10;
+            const topK = parseInt(document.getElementById('query-topk').value) || 5;
+
+            if (!query) {
+                showNotification('Please enter a query', 'error');
+                return;
+            }
+
+            const result = await callAPI('answer', {query, k, top_k: topK});
+            const resultDiv = document.getElementById('query-result');
+
+            if (result.error) {
+                resultDiv.innerHTML = '<p class="error">Error: ' + result.error + '</p>';
+            } else {
+                const r = result.result;
+                resultDiv.innerHTML = `
+                    <div class="rag-result">
+                        <div class="rag-header">
+                            <span class="rag-label">Query:</span>
+                            <span class="rag-value">${r.query}</span>
+                        </div>
+                        <div class="rag-section">
+                            <h4>Answer:</h4>
+                            <p class="rag-answer">${r.answer}</p>
+                        </div>
+                        <div class="rag-section">
+                            <h4>Sources (${r.sources.length}):</h4>
+                            <div class="doc-list">
+                                ${r.sources.map((s, i) => `
+                                    <div class="doc-item">
+                                        <div class="doc-header">
+                                            <span class="doc-id">Source ${i+1}</span>
+                                            <span class="doc-score">Score: ${s.score.toFixed(4)}</span>
+                                        </div>
+                                        <div class="doc-meta-row">
+                                            <span class="doc-meta-label">Doc ID:</span>
+                                            <span class="doc-meta-value">${s.id || 'N/A'}</span>
+                                        </div>
+                                        <div class="doc-preview">${s.content || s}</div>
+                                        ${s.metadata ? `<div class="doc-meta"><strong>Metadata:</strong> ${JSON.stringify(s.metadata, null, 2)}</div>` : ''}
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+        }
+
+        async function startStream() {
+            const query = document.getElementById('query-text').value.trim();
+            const k = parseInt(document.getElementById('query-k').value) || 10;
+
+            if (!query) {
+                showNotification('Please enter a query', 'error');
+                return;
+            }
+
+            const logDiv = document.getElementById('stream-log');
+            logDiv.innerHTML = '';
+
+            socket.emit('stream_query', {query, k});
+        }
+
+        function stopStream() {
+            socket.disconnect();
+            document.getElementById('stream-log').innerHTML = '<p class="log-entry">Stream stopped</p>';
+        }
+
+        async function resetDatabase() {
+            if (!confirm('Are you sure you want to reset the database? This will delete all stored embeddings.')) {
+                return;
+            }
+
+            const result = await callAPI('database/reset', {}, 'POST');
+            const resultDiv = document.getElementById('db-result');
+
+            if (result.error) {
+                resultDiv.innerHTML = '<p class="error">Error: ' + result.error + '</p>';
+                showNotification('Database reset failed', 'error');
+            } else {
+                resultDiv.innerHTML = '<p class="success">Database reset complete.</p>';
+                showNotification('Database reset', 'success');
+                // Update database status after reset
+                databaseHasData = false;
+                updateEvaluateButtonState();
+            }
+        }
+
+        async function checkStatus() {
+            const result = await callAPI('health', {}, 'GET');
+            const statusDiv = document.getElementById('system-status');
+
+            if (result.error) {
+                statusDiv.innerHTML = '<p class="error">Error: ' + result.error + '</p>';
+            } else {
+                const pipelineReady = result.pipeline?.ready || result.pipeline_ready;
+                const embeddedDatasets = result.pipeline?.database?.embedded_datasets || [];
+                statusDiv.innerHTML = `
+                    <div class="status-item">
+                        <span class="status-label">Status:</span>
+                        <span class="status-value ${pipelineReady ? 'ready' : 'not-ready'}">
+                            ${pipelineReady ? 'Ready' : 'Not Ready'}
+                        </span>
+                    </div>
+                    <div class="status-item">
+                        <span class="status-label">Timestamp:</span>
+                        <span class="status-value">${result.timestamp || 'N/A'}</span>
+                    </div>
+                    <div class="status-item">
+                        <span class="status-label">Embedded Datasets:</span>
+                        <span class="status-value">${embeddedDatasets.length > 0 ? embeddedDatasets.join(', ') : 'None'}</span>
+                    </div>
+                `;
+                // Update database status and evaluate button
+                databaseHasData = pipelineReady && embeddedDatasets.length > 0;
+                updateEvaluateButtonState();
+                // Update database card with embedded datasets
+                const dbDatasetsEl = document.getElementById('db-datasets');
+                if (dbDatasetsEl) {
+                    dbDatasetsEl.textContent = embeddedDatasets.length > 0 ? embeddedDatasets.join(', ') : 'None';
+                }
+            }
+        }
+
+        socket.on('connect', () => {
+            document.getElementById('status-indicator').className = 'status-indicator status-ready';
+            document.getElementById('status-text').textContent = 'Connected';
+        });
+
+        socket.on('disconnect', () => {
+            document.getElementById('status-indicator').className = 'status-indicator status-not-ready';
+            document.getElementById('status-text').textContent = 'Disconnected';
+        });
+
+        socket.on('stream_result', (data) => {
+            const logDiv = document.getElementById('stream-log');
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            if (data.error) {
+                entry.textContent = 'Error: ' + data.error;
+                entry.style.color = '#ff4444';
+            } else if (data.stage === 'complete') {
+                entry.textContent = data.message;
+                entry.style.color = '#00ff00';
+            } else {
+                entry.textContent = data.stage + ': ' + data.message;
+            }
+            logDiv.appendChild(entry);
+            logDiv.scrollTop = logDiv.scrollHeight;
+        });
+
+        socket.on('stream_error', (data) => {
+            const logDiv = document.getElementById('stream-log');
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.textContent = 'Error: ' + data.error;
+            entry.style.color = '#ff4444';
+            logDiv.appendChild(entry);
+        });
+
+        socket.on('progress_update', (data) => {
+            // Update the progress bar for the matching progress ID
+            // First check if we have a specific progress container for this ID
+            const progressId = data.progress_id;
+            // Skip updates for completed operations
+            if (completedOperations.has(progressId)) {
+                return;
+            }
+            if (progressId && progressId in progressContainers) {
+                const progressBar = progressContainers[progressId];
+                if (progressBar) {
+                    const progressFill = progressBar.querySelector('.progress-fill');
+                    const progressText = progressBar.querySelector('.progress-text');
+                    if (progressFill && progressText) {
+                        progressFill.style.width = data.progress + '%';
+                        progressText.textContent = data.message;
+                        // Update progress bar color based on stage
+                        if (data.stage === 'embedding' || data.stage === 'storing') {
+                            progressFill.style.background = 'linear-gradient(90deg, #667eea, #764ba2)';
+                        } else if (data.stage === 'complete') {
+                            progressFill.style.background = 'linear-gradient(90deg, #4facfe, #00f2fe)';
+                        } else if (data.stage === 'error') {
+                            progressFill.style.background = '#f5576c';
+                        }
+                    }
+                }
+            }
+        });
+
+        // Track progress containers by progress_id
+        const progressContainers = {};
+        // Track completed operations to prevent updates
+        const completedOperations = new Set();
+
+        document.addEventListener('DOMContentLoaded', () => {
+            fetch('/api/health').then(r => r.json()).then(d => {
+                const pipelineReady = d.pipeline?.ready || d.pipeline_ready;
+                document.getElementById('status-indicator').className = pipelineReady ?
+                    'status-indicator status-ready' : 'status-indicator status-not-ready';
+                document.getElementById('status-text').textContent = pipelineReady ? 'Ready' : 'Not Ready';
+                // Update database status and evaluate button
+                databaseHasData = pipelineReady;
+                updateEvaluateButtonState();
+            });
+
+            // Show/hide custom dataset input based on selection
+            const datasetSourceSelect = document.getElementById('dataset-source');
+            const datasetSourceCustom = document.getElementById('dataset-source-custom');
+
+            datasetSourceSelect.addEventListener('change', () => {
+                if (datasetSourceSelect.value === 'custom') {
+                    datasetSourceCustom.style.display = 'block';
+                } else {
+                    datasetSourceCustom.style.display = 'none';
+                }
+            });
+
+            // Show/hide custom eval dataset input based on selection
+            const evalDatasetSelect = document.getElementById('eval-dataset');
+            const evalDatasetCustom = document.getElementById('eval-dataset-custom');
+
+            evalDatasetSelect.addEventListener('change', () => {
+                if (evalDatasetSelect.value === 'custom') {
+                    evalDatasetCustom.style.display = 'block';
+                } else {
+                    evalDatasetCustom.style.display = 'none';
+                }
+            });
+        });
+    </script>
+</body>
+</html>
